@@ -1,9 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../constants.dart';
 
 const Color kDateSeparatorColor = Colors.red;
 
+/// InvestmentChartFrame Widget
+/// 
+/// A comprehensive investment chart visualization component that displays:
+/// - Interactive line chart with investment data
+/// - Date range selection for filtering data
+/// - Customizable chart appearance (colors, grid lines, background)
+/// - Zoom and pan functionality with platform-specific controls:
+///   - Desktop: Zoom buttons (disables scroll wheel zoom)
+///   - Mobile: Pinch-to-zoom gestures
+/// - Fixed X and Y axis labels that remain visible during zoom/pan
+/// - Tooltips showing date and investment values on hover/tap
+/// 
+/// The chart uses InteractiveViewer for navigation and FL Chart for rendering,
+/// with a custom implementation to separate the chart data from fixed axis labels.
 class InvestmentChartFrame extends StatefulWidget {
   const InvestmentChartFrame({super.key});
 
@@ -12,71 +27,114 @@ class InvestmentChartFrame extends StatefulWidget {
 }
 
 class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
+  // Date range for filtering chart data
   DateTime _startDate = DateTime(2025, 2, 1);
   DateTime _endDate = DateTime(2025, 2, 11);
 
   // Chart configuration state
-  double _minX = 0;
-  double _minY = 0;
-  double _maxX = 10;
-  double _maxY = 2500;
-  Color _gridLineColor = Colors.grey.withOpacity(0.3);
-  Color _chartBackgroundColor = Colors.white;
+  double _minX = 0;          // Minimum X-axis value (days from start date)
+  double _minY = 0;          // Minimum Y-axis value (investment amount)
+  double _maxX = 10;         // Maximum X-axis value (days from start date)
+  double _maxY = 2500;       // Maximum Y-axis value (investment amount)
+  Color _gridLineColor = Colors.grey.withOpacity(0.3);      // Color for chart grid lines
+  Color _chartBackgroundColor = Colors.white;               // Background color of the chart area
 
-  // InteractiveViewer transformation state
+  // InteractiveViewer transformation state for zoom and pan
   final TransformationController _transformationController = TransformationController();
-  bool _isInteracting = false;
+  bool _isInteracting = false;  // Track if user is currently interacting with the chart
 
-  // Sample investment data - replace with your actual data
+  // Zoom state management
+  double _zoomLevel = 1.0;      // Current zoom level (1.0 = 100%)
+  final double _minZoom = 0.5;  // Minimum allowed zoom level (50%)
+  final double _maxZoom = 4.0;  // Maximum allowed zoom level (400%)
+  final double _zoomStep = 0.2; // Zoom increment/decrement step size
+
+  // Sample investment data - in production, this would come from an API or database
+  // Each FlSpot represents a data point: (days_from_start, investment_amount)
   final List<FlSpot> _investmentData = [
-    const FlSpot(0, 1000),
-    const FlSpot(1, 1200),
-    const FlSpot(2, 900),
-    const FlSpot(3, 1500),
-    const FlSpot(4, 1300),
-    const FlSpot(5, 1800),
-    const FlSpot(6, 1600),
-    const FlSpot(7, 2000),
-    const FlSpot(8, 1700),
-    const FlSpot(9, 2200),
-    const FlSpot(10, 2500),
+    const FlSpot(0, 1000),   // Day 0: $1000
+    const FlSpot(1, 1200),   // Day 1: $1200
+    const FlSpot(2, 900),    // Day 2: $900
+    const FlSpot(3, 1500),   // Day 3: $1500
+    const FlSpot(4, 1300),   // Day 4: $1300
+    const FlSpot(5, 1800),   // Day 5: $1800
+    const FlSpot(6, 1600),   // Day 6: $1600
+    const FlSpot(7, 2000),   // Day 7: $2000
+    const FlSpot(8, 1700),   // Day 8: $1700
+    const FlSpot(9, 2200),   // Day 9: $2200
+    const FlSpot(10, 2500),  // Day 10: $2500
   ];
 
-  // Convert dates to X-axis values
+  // Convert start date to X-axis value (days from reference date)
   double get _startDateX {
     return _startDate.difference(DateTime(2025, 2, 1)).inDays.toDouble();
   }
 
+  // Convert end date to X-axis value (days from reference date)
   double get _endDateX {
     return _endDate.difference(DateTime(2025, 2, 1)).inDays.toDouble();
   }
 
-  // Filter data based on selected date range
+  /// Filters investment data based on selected date range
+  /// Returns only data points that fall within the start and end dates
   List<FlSpot> get _filteredData {
     return _investmentData.where((spot) {
       return spot.x >= _startDateX && spot.x <= _endDateX;
     }).toList();
   }
 
-  // Update chart bounds when dates change
+  /// Updates chart bounds when date range changes
+  /// Automatically adjusts Y-axis to fit filtered data with 10% padding
   void _updateChartBounds() {
     setState(() {
       _minX = _startDateX;
       _maxX = _endDateX;
-      // Auto-adjust Y-axis based on filtered data
+      // Auto-adjust Y-axis based on filtered data with 10% headroom
       if (_filteredData.isNotEmpty) {
         _maxY = _filteredData.map((spot) => spot.y).reduce((a, b) => a > b ? a : b) * 1.1;
-        _minY = 0; // Ensure minY is always 0 for proper display
+        _minY = 0; // Ensure minY is always 0 for proper display (no negative investments)
       }
     });
   }
 
-  // Reset zoom and pan to initial state
+  /// Resets zoom and pan to initial state
+  /// Called when date range changes or user clicks reset button
   void _resetZoom() {
     _transformationController.value = Matrix4.identity();
+    setState(() {
+      _zoomLevel = 1.0;
+    });
   }
 
-  // 3. Date selection and validation logic
+  /// Increases zoom level by zoom step, clamped to maximum zoom
+  /// Called when zoom in button is pressed
+  void _zoomIn() {
+    setState(() {
+      _zoomLevel = (_zoomLevel + _zoomStep).clamp(_minZoom, _maxZoom);
+      _applyZoom();
+    });
+  }
+
+  /// Decreases zoom level by zoom step, clamped to minimum zoom
+  /// Called when zoom out button is pressed
+  void _zoomOut() {
+    setState(() {
+      _zoomLevel = (_zoomLevel - _zoomStep).clamp(_minZoom, _maxZoom);
+      _applyZoom();
+    });
+  }
+
+  /// Applies current zoom level to the transformation controller
+  /// Creates a scale matrix and updates the InteractiveViewer
+  void _applyZoom() {
+    final matrix = Matrix4.identity();
+    matrix.scale(_zoomLevel, _zoomLevel, 1.0);
+    _transformationController.value = matrix;
+  }
+
+  /// Opens date picker dialog for selecting start or end date
+  /// Validates that end date is not before start date
+  /// Updates chart bounds and resets zoom after date selection
   Future<void> _selectDate(BuildContext context, bool isStart) async {
     final initialDate = isStart ? _startDate : _endDate;
     final firstDate = DateTime(2000);
@@ -103,10 +161,12 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
       setState(() {
         if (isStart) {
           _startDate = picked;
+          // Ensure end date is not before start date
           if (_startDate.isAfter(_endDate)) {
             _endDate = _startDate;
           }
         } else {
+          // Validate that end date is not before start date
           if (picked.isBefore(_startDate)) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -120,13 +180,14 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
         }
         // Update chart bounds after date selection
         _updateChartBounds();
-        // Reset zoom when dates change
+        // Reset zoom when dates change to show full selected range
         _resetZoom();
       });
     }
   }
 
-  // Show settings popup
+  /// Shows settings popup dialog for customizing chart appearance
+  /// Allows configuration of axis ranges, grid colors, and background colors
   void _showSettingsPopup(BuildContext context) {
     showDialog(
       context: context,
@@ -219,6 +280,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
+  /// Builds a number input field for chart configuration
+  /// Used for setting min/max X and Y axis values
   Widget _buildNumberInputField({
     required String label,
     required double value,
@@ -259,6 +322,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
+  /// Builds a color picker section for chart appearance customization
+  /// Shows a row of color options that can be selected
   Widget _buildColorPicker({
     required String label,
     required Color currentColor,
@@ -290,6 +355,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
+  /// Builds an individual color option for the color picker
+  /// Shows a colored box with border indication when selected
   Widget _buildColorOption(Color color, Color currentColor, Function(Color) onColorChanged) {
     return GestureDetector(
       onTap: () => onColorChanged(color),
@@ -308,7 +375,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
-  // Helper function for the date box
+  /// Builds a date container widget for displaying and selecting dates
+  /// Shows date in DD/MM/YY format with colored separators
   Widget _buildDateContainer(DateTime date, VoidCallback onTap) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString();
@@ -336,7 +404,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
-  // Build the Line Chart without axis labels (just grid and data)
+  /// Builds the main chart content without axis labels
+  /// Contains only the grid lines and investment data line
   Widget _buildChartContent() {
     // Ensure valid values to prevent NaN/Infinity errors with explicit double casting
     final double safeMinX = (_minX.isFinite ? _minX : 0).toDouble();
@@ -363,7 +432,7 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
             );
           },
         ),
-        // Hide all titles since we'll draw them separately
+        // Hide all titles since we'll draw them separately as fixed labels
         titlesData: const FlTitlesData(
           show: false,
         ),
@@ -381,14 +450,14 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
         lineBarsData: [
           LineChartBarData(
             spots: _filteredData,
-            isCurved: true,
-            color: kButtonColor,
-            barWidth: 3,
-            isStrokeCapRound: true,
-            dotData: const FlDotData(show: true),
+            isCurved: true,                    // Smooth curve instead of straight lines
+            color: kButtonColor,               // Main line color from constants
+            barWidth: 3,                       // Line thickness
+            isStrokeCapRound: true,            // Rounded line ends
+            dotData: const FlDotData(show: true), // Show data points as dots
             belowBarData: BarAreaData(
               show: true,
-              color: kButtonColor.withOpacity(0.3),
+              color: kButtonColor.withOpacity(0.3), // Area fill under the line
             ),
           ),
         ],
@@ -399,6 +468,7 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
             tooltipBorder: BorderSide(color: _chartBackgroundColor == Colors.black ? Colors.white : Colors.grey),
             getTooltipItems: (touchedSpots) {
               return touchedSpots.map((touchedSpot) {
+                // Convert X value back to date for display
                 final date = DateTime(2025, 2, 1).add(Duration(days: touchedSpot.x.toInt()));
                 final formattedDate = '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year.toString().substring(2)}';
                 return LineTooltipItem(
@@ -416,12 +486,13 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
-  // Build fixed Y-axis labels
+  /// Builds fixed Y-axis labels that remain visible during zoom/pan
+  /// Calculates 5 evenly spaced labels based on current Y-axis range
   Widget _buildYAxisLabels() {
     final double safeMinY = (_minY.isFinite ? _minY : 0).toDouble();
     final double safeMaxY = (_maxY.isFinite ? _maxY : 2500).toDouble();
 
-    // Calculate Y values for labels
+    // Calculate Y values for labels - 5 evenly spaced points
     final double range = safeMaxY - safeMinY;
     final int numberOfLabels = 5;
     final double step = range / (numberOfLabels - 1);
@@ -431,7 +502,7 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: List.generate(numberOfLabels, (index) {
-          final value = safeMaxY - (step * index);
+          final value = safeMaxY - (step * index); // Calculate value from top to bottom
           return Text(
             '\$${value.toInt()}',
             style: TextStyle(
@@ -439,17 +510,18 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
               fontSize: 10,
             ),
           );
-        }).reversed.toList(),
+        }).reversed.toList(), // Reverse to display from bottom to top
       ),
     );
   }
 
-  // Build fixed X-axis labels
+  /// Builds fixed X-axis labels that remain visible during zoom/pan
+  /// Calculates 6 evenly spaced labels based on current X-axis range
   Widget _buildXAxisLabels() {
     final double safeMinX = (_minX.isFinite ? _minX : 0).toDouble();
     final double safeMaxX = (_maxX.isFinite ? _maxX : 10).toDouble();
 
-    // Calculate X values for labels
+    // Calculate X values for labels - 6 evenly spaced points
     final double range = safeMaxX - safeMinX;
     final int numberOfLabels = 6;
     final double step = range / (numberOfLabels - 1);
@@ -459,11 +531,11 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: List.generate(numberOfLabels, (index) {
-          final value = safeMinX + (step * index);
+          final value = safeMinX + (step * index); // Calculate value from left to right
           final date = DateTime(2025, 2, 1).add(Duration(days: value.toInt()));
           final day = date.day.toString();
           return Text(
-            day,
+            day, // Show only day number for X-axis
             style: TextStyle(
               color: _chartBackgroundColor == Colors.black ? Colors.white : Colors.black,
               fontSize: 10,
@@ -474,12 +546,74 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
     );
   }
 
+  /// Builds zoom controls that only appear on desktop/web
+  /// Provides zoom in, zoom out, and reset buttons with current zoom level display
+  Widget _buildZoomControls() {
+    if (!kIsWeb) return const SizedBox.shrink(); // Hide on mobile
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.7),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Current zoom level display
+          Text(
+            'Zoom: ${(_zoomLevel * 100).round()}%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontFamily: kFontFamily,
+            ),
+          ),
+          const SizedBox(width: 8),
+          
+          // Zoom out button
+          IconButton(
+            icon: const Icon(Icons.zoom_out, size: 18),
+            color: Colors.white,
+            onPressed: _zoomOut,
+            tooltip: 'Zoom Out',
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+          
+          // Zoom in button
+          IconButton(
+            icon: const Icon(Icons.zoom_in, size: 18),
+            color: Colors.white,
+            onPressed: _zoomIn,
+            tooltip: 'Zoom In',
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+          const SizedBox(width: 4),
+          
+          // Reset zoom button
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 18),
+            color: Colors.white,
+            onPressed: _resetZoom,
+            tooltip: 'Reset Zoom',
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15.0),
       child: Column(
         children: <Widget>[
+          // Chart title
           const Text(
             'Curva de Inversión',
             style: TextStyle(
@@ -491,7 +625,8 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
           ),
           const SizedBox(height: 10),
 
-          // Use SingleChildScrollView for the button row to prevent overflow
+          // Date selection and controls row
+          // Uses SingleChildScrollView to handle overflow on small screens
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -501,18 +636,18 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
                 // Start Date Container
                 _buildDateContainer(
                   _startDate,
-                      () => _selectDate(context, true),
+                  () => _selectDate(context, true),
                 ),
                 const SizedBox(width: 10),
 
                 // End Date Container
                 _buildDateContainer(
                   _endDate,
-                      () => _selectDate(context, false),
+                  () => _selectDate(context, false),
                 ),
                 const SizedBox(width: 15),
 
-                // 'Ajustar Colores' Button
+                // Color Settings Button
                 OutlinedButton(
                   onPressed: () => _showSettingsPopup(context),
                   style: OutlinedButton.styleFrom(
@@ -534,28 +669,32 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
           ),
           const SizedBox(height: 15),
 
-          // Fixed chart container with proper constraints
+          // Zoom controls (desktop only)
+          _buildZoomControls(),
+
+          // Main chart container
           Container(
-            height: MediaQuery.of(context).size.width * 0.85, // Square based on screen width
+            height: MediaQuery.of(context).size.width * 0.85, // Square aspect ratio based on screen width
             decoration: BoxDecoration(
               color: _chartBackgroundColor,
               borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: Colors.white),
+              border: Border.all(color: Colors.white), // Outer border
             ),
             child: Stack(
               children: [
                 // Pannable chart content (grid and data only)
+                // Positioned with padding to make space for fixed axis labels
                 Positioned.fill(
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 40.0, bottom: 30.0), // Space for fixed axes
+                    padding: const EdgeInsets.only(left: 40.0, bottom: 30.0), // Space for fixed Y and X axes
                     child: ClipRect(
                       child: InteractiveViewer(
                         transformationController: _transformationController,
                         boundaryMargin: const EdgeInsets.all(20),
-                        minScale: 0.5,
-                        maxScale: 4.0,
-                        panEnabled: true,
-                        scaleEnabled: true,
+                        minScale: _minZoom,
+                        maxScale: _maxZoom,
+                        panEnabled: true,                    // Always allow panning
+                        scaleEnabled: !kIsWeb,               // Disable pinch-to-zoom on desktop, keep on mobile
                         constrained: true,
                         onInteractionStart: (details) {
                           setState(() {
@@ -578,16 +717,18 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
                 ),
 
                 // Fixed Y-axis labels (left side)
+                // These remain static while chart content pans/zooms
                 Positioned(
                   left: 8,
                   top: 0,
-                  bottom: 30, // Space for X-axis
+                  bottom: 30, // Space for X-axis labels
                   child: _buildYAxisLabels(),
                 ),
 
                 // Fixed X-axis labels (bottom side)
+                // These remain static while chart content pans/zooms
                 Positioned(
-                  left: 40, // Space for Y-axis
+                  left: 40, // Space for Y-axis labels
                   right: 0,
                   bottom: 8,
                   child: _buildXAxisLabels(),
@@ -597,11 +738,13 @@ class _InvestmentChartFrameState extends State<InvestmentChartFrame> {
           ),
           const SizedBox(height: 10),
 
-          // Gesture Instructions
+          // Platform-specific usage instructions
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20.0),
             child: Text(
-              'Usa gestos: Pizca para hacer zoom • Dos dedos para desplazar',
+              kIsWeb 
+                  ? 'Usa los botones de zoom para acercar/alejar • Arrastra para desplazar'
+                  : 'Usa gestos: Pizca para hacer zoom • Dos dedos para desplazar',
               style: TextStyle(
                 color: Colors.white.withOpacity(0.7),
                 fontSize: 12,

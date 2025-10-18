@@ -2,7 +2,7 @@
 class Activity {
   final String name;
   final String number;
-  final String performance;
+  final String rendimiento;
   final String unit;
   final double materialesTotal;
   final double equiposTotal;
@@ -24,11 +24,13 @@ class Activity {
   final double workers;
   final double dailyHours;
   final double duration;
+  final DateTime? startDate;
+  final List<WorkDay> workDays;
 
   Activity({
     required this.name,
     required this.number,
-    required this.performance,
+    required this.rendimiento,
     required this.unit,
     required this.materialesTotal,
     required this.equiposTotal,
@@ -44,10 +46,26 @@ class Activity {
     required this.utilidad,
     required this.apu,
     required this.createdAt,
-    // Initialize new fields with default values to maintain backward compatibility
+    // Initialize new fields with default values
     this.quantity = 0.0,
     this.workers = 0.0,
     this.dailyHours = 0.0,
     this.duration = 0.0,
+    this.startDate,
+    this.workDays = const [],
+  });
+}
+
+class WorkDay {
+  final DateTime date;
+  final int dayNumber;
+  final double unitsCompleted;
+  final double cumulativeUnits;
+
+  WorkDay({
+    required this.date,
+    required this.dayNumber,
+    required this.unitsCompleted,
+    required this.cumulativeUnits,
   });
 }

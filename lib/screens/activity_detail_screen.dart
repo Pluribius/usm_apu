@@ -1,11 +1,15 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; // Add this import for keyboard handling
 import '../constants.dart';
 import '../models/activity_model.dart';
+import '../widgets/activity_header_widget.dart';
+import '../widgets/resource_table_widget.dart';
+import '../widgets/activity_duration_calculator.dart';
+import '../widgets/apu_calculations_widget.dart';
+import '../widgets/app_buttons_widget.dart';
 
-/// Screen for creating/editing activity details with APU (Analytical Unit Price) calculations
 class ActivityDetailScreen extends StatefulWidget {
-  final Function(Activity)? onSave; // Callback function to save the activity
+  final Function(Activity)? onSave;
 
   const ActivityDetailScreen({super.key, this.onSave});
 
@@ -14,17 +18,16 @@ class ActivityDetailScreen extends StatefulWidget {
 }
 
 class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
-  // TextEditingControllers for header fields (basic activity information)
+  // Controllers for header fields (basic activity information)
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _numberController = TextEditingController();
   final TextEditingController _performanceController = TextEditingController();
   final TextEditingController _unitController = TextEditingController();
   final TextEditingController _bonoController = TextEditingController();
 
-  // Activity Duration Calculator Controllers
+  // Duration calculator controllers
   final TextEditingController _quantityController = TextEditingController();
   final TextEditingController _workersController = TextEditingController();
-  final TextEditingController _durationController = TextEditingController();
   final TextEditingController _dailyHoursController = TextEditingController();
 
   // Lists to manage dynamic table rows for each resource type
@@ -48,6 +51,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   final TextEditingController _utilidadController = TextEditingController(); // Profit/Contingencies (10%)
   final TextEditingController _apuController = TextEditingController(); // Final Analytical Unit Price
 
+  // Focus node to handle keyboard events
+  final FocusNode _mainFocusNode = FocusNode();
+
   @override
   void initState() {
     super.initState();
@@ -63,15 +69,19 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     _bonoController.addListener(_updateAllCalculations);
     _performanceController.addListener(_updateAllCalculations);
     
-    // Add listeners for duration calculator
-    _quantityController.addListener(_calculateDuration);
-    _workersController.addListener(_calculateDuration);
-    _performanceController.addListener(_calculateDuration);
-    _dailyHoursController.addListener(_calculateDuration);
+    // Request focus after build to prevent keyboard issues
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_mainFocusNode.hasFocus) {
+        _mainFocusNode.unfocus();
+      }
+    });
   }
 
   @override
   void dispose() {
+    // Clean up focus node first
+    _mainFocusNode.dispose();
+    
     // Dispose all controllers to prevent memory leaks
     _nameController.dispose();
     _numberController.dispose();
@@ -82,7 +92,6 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     // Dispose duration calculator controllers
     _quantityController.dispose();
     _workersController.dispose();
-    _durationController.dispose();
     _dailyHoursController.dispose();
     
     _obrerosTotalController.dispose();
@@ -114,159 +123,39 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     }
   }
 
-  // ========== ACTIVITY DURATION CALCULATOR METHODS ==========
+  /// Get current activity with current form values
+  Activity get _currentActivity {
+    return Activity(
+      name: _nameController.text,
+      number: _numberController.text,
+      rendimiento: _performanceController.text,
+      unit: _unitController.text,
+      materialesTotal: _parseDouble(_materialesTotalController.text),
+      equiposTotal: _parseDouble(_equiposTotalController.text),
+      obrerosTotal: _parseDouble(_obrerosTotalController.text),
+      prestaciones: _parseDouble(_prestacionesController.text),
+      bono: _parseDouble(_bonoController.text),
+      manoDeObra: _parseDouble(_manoDeObraController.text),
+      unitarioManoDeObra: _parseDouble(_unitarioManoDeObraController.text),
+      unitarioMaterial: _parseDouble(_unitarioMaterialController.text),
+      unitarioEquipo: _parseDouble(_unitarioEquipoController.text),
+      subtotal: _parseDouble(_subtotalController.text),
+      administracion: _parseDouble(_administracionController.text),
+      utilidad: _parseDouble(_utilidadController.text),
+      apu: _parseDouble(_apuController.text),
+      createdAt: DateTime.now(),
+      quantity: _parseDouble(_quantityController.text),
+      workers: _parseDouble(_workersController.text),
+      dailyHours: _parseDouble(_dailyHoursController.text),
+    );
+  }
 
-  /// Calculate activity duration based on quantity, workers, performance and daily hours
-  void _calculateDuration() {
-    final quantity = _parseDouble(_quantityController.text);
-    final workers = _parseDouble(_workersController.text);
-    final performance = _parseDouble(_performanceController.text);
-    final dailyHours = _parseDouble(_dailyHoursController.text);
-
-    // Avoid division by zero
-    if (performance > 0 && workers > 0 && dailyHours > 0) {
-      // Calculate total work hours needed: (quantity / performance) * workers
-      final totalWorkHours = (quantity / performance) * workers;
-      
-      // Calculate duration in days: total work hours / daily hours
-      final durationInDays = totalWorkHours / dailyHours;
-      
-      setState(() {
-        _durationController.text = durationInDays.toStringAsFixed(2);
-      });
-    } else {
-      setState(() {
-        _durationController.text = '0.00';
-      });
+  /// Handle activity updates from duration calculator
+  void _onActivityUpdated(Activity updatedActivity) {
+    // Update the quantity controller if needed
+    if (_quantityController.text != updatedActivity.quantity.toStringAsFixed(2)) {
+      _quantityController.text = updatedActivity.quantity.toStringAsFixed(2);
     }
-  }
-
-  /// Build the activity duration calculator section
-  Widget _buildDurationCalculatorSection() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Container(
-        decoration: BoxDecoration(
-          color: kButtonColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white, width: 1.5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(15.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Activity Duration Calculator',
-                style: TextStyle(
-                  fontFamily: kFontFamily,
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 15),
-              
-              // Input fields for duration calculation
-              _buildDurationTextField('Total Quantity', _quantityController, 'e.g., 100'),
-              _buildDurationTextField('Number of Workers', _workersController, 'e.g., 5'),
-              _buildDurationTextField('Daily Working Hours', _dailyHoursController, 'e.g., 8'),
-              
-              const SizedBox(height: 10),
-              
-              // Result field
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Estimated Duration (Days):',
-                    style: TextStyle(
-                      fontFamily: kFontFamily,
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Container(
-                    height: 40,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white, width: 1.5),
-                      borderRadius: BorderRadius.circular(5),
-                      color: kBackgroundColor.withOpacity(0.8),
-                    ),
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(
-                      _durationController.text.isEmpty ? '0.00' : _durationController.text,
-                      style: const TextStyle(
-                        fontFamily: kFontFamily, 
-                        color: Colors.white, 
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              
-              const SizedBox(height: 10),
-              
-              // Help text
-              const Text(
-                'Note: Performance rate is taken from the field above',
-                style: TextStyle(
-                  fontFamily: kFontFamily,
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Build a text field for duration calculator with consistent styling
-  Widget _buildDurationTextField(String label, TextEditingController controller, String hint) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$label:',
-          style: const TextStyle(
-            fontFamily: kFontFamily,
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Container(
-          height: 40,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.white, width: 1.5),
-            borderRadius: BorderRadius.circular(5),
-            color: kBackgroundColor.withOpacity(0.8),
-          ),
-          child: TextField(
-            controller: controller,
-            style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 16),
-            keyboardType: TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              isDense: true,
-              border: InputBorder.none,
-              hintText: hint,
-              hintStyle: const TextStyle(color: Colors.white54, fontFamily: kFontFamily),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-      ],
-    );
   }
 
   // ========== ROW MANAGEMENT METHODS ==========
@@ -473,6 +362,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
 
   /// Safely parse text to double, handling comma decimal separators
   double _parseDouble(String text) {
+    if (text.isEmpty) return 0.0;
     final cleanText = text.replaceAll(',', '.'); // Replace commas with periods for parsing
     return double.tryParse(cleanText) ?? 0.0; // Return 0.0 if parsing fails
   }
@@ -506,35 +396,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       return;
     }
 
-    // Create Activity object with all calculated values
-    final activity = Activity(
-      name: _nameController.text,
-      number: _numberController.text,
-      performance: _performanceController.text,
-      unit: _unitController.text,
-      materialesTotal: _parseDouble(_materialesTotalController.text),
-      equiposTotal: _parseDouble(_equiposTotalController.text),
-      obrerosTotal: _parseDouble(_obrerosTotalController.text),
-      prestaciones: _parseDouble(_prestacionesController.text),
-      bono: _parseDouble(_bonoController.text),
-      manoDeObra: _parseDouble(_manoDeObraController.text),
-      unitarioManoDeObra: _parseDouble(_unitarioManoDeObraController.text),
-      unitarioMaterial: _parseDouble(_unitarioMaterialController.text),
-      unitarioEquipo: _parseDouble(_unitarioEquipoController.text),
-      subtotal: _parseDouble(_subtotalController.text),
-      administracion: _parseDouble(_administracionController.text),
-      utilidad: _parseDouble(_utilidadController.text),
-      apu: _parseDouble(_apuController.text),
-      // Add duration calculator values to the activity
-      quantity: _parseDouble(_quantityController.text),
-      workers: _parseDouble(_workersController.text),
-      dailyHours: _parseDouble(_dailyHoursController.text),
-      duration: _parseDouble(_durationController.text),
-      createdAt: DateTime.now(),
-    );
+    // Use the current activity which includes all updated values from duration calculator
+    final activityToSave = _currentActivity;
 
-    widget.onSave?.call(activity); // Call the save callback
-    Navigator.of(context).pop(); // Close the screen
+    widget.onSave?.call(activityToSave);
+    Navigator.of(context).pop();
     
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -544,351 +410,96 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
   }
 
-  // ========== WIDGET BUILDING METHODS ==========
-
-  /// Build a labeled text field with consistent styling
-  Widget _buildLabeledTextField(String label, TextEditingController controller, {bool isReadOnly = false}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$label:',
-          style: const TextStyle(
-            fontFamily: kFontFamily,
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Container(
-          height: 40,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.white, width: 1.5),
-            borderRadius: BorderRadius.circular(5),
-            color: kBackgroundColor.withOpacity(0.8),
-          ),
-          child: TextField(
-            controller: controller,
-            readOnly: isReadOnly,
-            style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 16),
-            decoration: const InputDecoration(
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              isDense: true,
-              border: InputBorder.none,
-            ),
-          ),
-        ),
-        const SizedBox(height: 15),
-      ],
-    );
-  }
-
-  /// Build a table section for workers, equipment or materials with swipe to delete
-  Widget _buildTableSection(
-      String title, 
-      List<String> headers, 
-      List<Map<String, TextEditingController>> rows, 
-      Function(int) onDelete,
-      TextEditingController sectionTotalController) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Container(
-        decoration: BoxDecoration(
-          color: kButtonColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white, width: 1.5),
-        ),
-        child: Column(
-          children: [
-            // Section title with add button
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontFamily: kFontFamily,
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add, color: Colors.white),
-                    onPressed: () {
-                      if (title == 'Obreros') _addObreroRow();
-                      else if (title == 'Equipos') _addEquipoRow();
-                      else if (title == 'Materiales') _addMaterialRow();
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const Divider(color: Colors.white54, height: 1),
-
-            // Table headers
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
-              child: Row(
-                children: headers
-                    .map((header) => Expanded(
-                  child: Text(
-                    header,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFamily: kFontFamily,
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ))
-                    .toList(),
-              ),
-            ),
-            const Divider(color: Colors.white54, height: 1),
-
-            // Table rows with swipe to delete functionality
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: rows.length,
-              itemBuilder: (context, index) {
-                return _buildSwipeableTableRow(
-                  title: title,
-                  headers: headers,
-                  rowData: rows[index],
-                  index: index,
-                  onDelete: onDelete,
-                  rows: rows,
-                );
-              },
-            ),
-            const Divider(color: Colors.white54, height: 1),
-
-            // Section total display (read-only)
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Row(
-                children: [
-                  const Text(
-                    'Total:',
-                    style: TextStyle(
-                      fontFamily: kFontFamily,
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Container(
-                      height: 35,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.white, width: 1.5),
-                        borderRadius: BorderRadius.circular(5),
-                        color: kBackgroundColor.withOpacity(0.8),
-                      ),
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        sectionTotalController.text.isEmpty ? '0.00' : sectionTotalController.text,
-                        style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 16),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Build a swipeable table row with delete confirmation
-  Widget _buildSwipeableTableRow({
-    required String title,
-    required List<String> headers,
-    required Map<String, TextEditingController> rowData,
-    required int index,
-    required Function(int) onDelete,
-    required List<Map<String, TextEditingController>> rows,
-  }) {
-    return Dismissible(
-      key: Key('$title-$index-${DateTime.now().millisecondsSinceEpoch}'),
-      direction: DismissDirection.horizontal,
-      background: Container(
-        color: Colors.red,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(left: 20),
-        child: const Icon(Icons.delete, color: Colors.white, size: 30),
-      ),
-      secondaryBackground: Container(
-        color: Colors.red,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete, color: Colors.white, size: 30),
-      ),
-      confirmDismiss: (direction) async {
-        return await showDialog(
-          context: context,
-          builder: (BuildContext context) {
-            return AlertDialog(
-              backgroundColor: kBackgroundColor,
-              title: const Text(
-                'Delete Row',
-                style: TextStyle(color: Colors.white, fontFamily: kFontFamily),
-              ),
-              content: Text(
-                'Are you sure you want to delete this $title row?',
-                style: const TextStyle(color: Colors.white70, fontFamily: kFontFamily),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text(
-                    'Cancel',
-                    style: TextStyle(color: Colors.white, fontFamily: kFontFamily),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text(
-                    'Delete',
-                    style: TextStyle(color: Colors.red, fontFamily: kFontFamily),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _mainFocusNode,
+      onKey: (node, event) {
+        // Handle key events to prevent duplicate key errors
+        return KeyEventResult.ignored;
       },
-      onDismissed: (direction) {
-        onDelete(index);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$title row deleted'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      },
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '$title ${index + 1}',
-                    style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 14),
-                  ),
-                ),
-                ...headers.sublist(1).map((header) => Expanded(
-                  child: Container(
-                    height: 30,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(color: Colors.white30),
-                    ),
-                    child: TextField(
-                      controller: rowData[header],
-                      style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 14),
-                      textAlign: TextAlign.center,
-                      keyboardType: TextInputType.numberWithOptions(decimal: true),
-                      onChanged: (value) {
-                        if (title == 'Obreros') _updateObrerosTotal();
-                        else if (title == 'Equipos') _updateEquiposTotal();
-                        else if (title == 'Materiales') _updateMaterialesTotal();
-                      },
-                      decoration: const InputDecoration(
-                        contentPadding: EdgeInsets.zero,
-                        isDense: true,
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                )).toList(),
-              ],
-            ),
-          ),
-          if (index < rows.length - 1)
-            const Divider(color: Colors.white24, height: 1),
-        ],
-      ),
-    );
-  }
-
-  /// Build the APU calculation section with all computed values
-  Widget _buildCalculationSection() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Container(
-        decoration: BoxDecoration(
-          color: kButtonColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white, width: 1.5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(15.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Scaffold(
+        backgroundColor: kBackgroundColor,
+        body: SafeArea(
+          child: Stack(
             children: [
-              const Text(
-                'APU Calculations',
-                style: TextStyle(
-                  fontFamily: kFontFamily,
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+              SingleChildScrollView(
+                padding: const EdgeInsets.all(15.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    // Header with logo and buttons
+                    _buildAppHeader(),
+                    const SizedBox(height: 20),
+
+                    // Basic input fields
+                    ActivityHeaderWidget(
+                      nameController: _nameController,
+                      numberController: _numberController,
+                      performanceController: _performanceController,
+                      unitController: _unitController,
+                    ),
+
+                    // Resource tables
+                    ResourceTableWidget(
+                      title: 'Materials',
+                      headers: ['Material', 'UND', 'Cant', 'Precio', 'Total'],
+                      rows: _materialesRows,
+                      onDelete: _deleteMaterialRow,
+                      onAdd: _addMaterialRow,
+                      sectionTotalController: _materialesTotalController,
+                      onDataChanged: _updateMaterialesTotal,
+                      performance: double.tryParse(_performanceController.text) ?? 0.0,
+                    ),
+
+                    ResourceTableWidget(
+                      title: 'Equipment',
+                      headers: ['Equipo', 'UND', 'Cant', 'Dep', 'Precio', 'Total'],
+                      rows: _equiposRows,
+                      onDelete: _deleteEquipoRow,
+                      onAdd: _addEquipoRow,
+                      sectionTotalController: _equiposTotalController,
+                      onDataChanged: _updateEquiposTotal,
+                      performance: double.tryParse(_performanceController.text) ?? 0.0,
+                    ),
+
+                    ResourceTableWidget(
+                      title: 'Workers',
+                      headers: ['Cargo', 'Salario', 'Cant', 'Total'],
+                      rows: _obrerosRows,
+                      onDelete: _deleteObreroRow,
+                      onAdd: _addObreroRow,
+                      sectionTotalController: _obrerosTotalController,
+                      onDataChanged: _updateObrerosTotal,
+                      performance: double.tryParse(_performanceController.text) ?? 0.0,
+                    ),
+
+                    // APU calculations
+                    APUCalculationsWidget(
+                      prestacionesController: _prestacionesController,
+                      bonoController: _bonoController,
+                      manoDeObraController: _manoDeObraController,
+                      unitarioManoDeObraController: _unitarioManoDeObraController,
+                      unitarioMaterialController: _unitarioMaterialController,
+                      unitarioEquipoController: _unitarioEquipoController,
+                      subtotalController: _subtotalController,
+                      administracionController: _administracionController,
+                      utilidadController: _utilidadController,
+                      apuController: _apuController,
+                    ),
+
+                    // Enhanced Activity Duration Calculator - MOVED UP for better UX
+                    ActivityDurationCalculator(
+                      activity: _currentActivity,
+                      onActivityUpdated: _onActivityUpdated,
+                    ),
+
+                    const SizedBox(height: 100),
+                  ],
                 ),
               ),
-              const SizedBox(height: 15),
-
-              // Labor Calculations
-              const Text(
-                'Labor:',
-                style: TextStyle(
-                  fontFamily: kFontFamily,
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _buildLabeledTextField('Benefits (400%)', _prestacionesController, isReadOnly: true),
-              _buildLabeledTextField('Bonus', _bonoController),
-              _buildLabeledTextField('Total Labor', _manoDeObraController, isReadOnly: true),
-              _buildLabeledTextField('Unit Labor Cost', _unitarioManoDeObraController, isReadOnly: true),
-
-              // Materials Unit Cost
-              _buildLabeledTextField('Unit Materials Cost', _unitarioMaterialController, isReadOnly: true),
-
-              // Equipment Unit Cost
-              _buildLabeledTextField('Unit Equipment Cost', _unitarioEquipoController, isReadOnly: true),
-
-              // Final Calculations
-              const SizedBox(height: 10),
-              const Text(
-                'Final Calculations:',
-                style: TextStyle(
-                  fontFamily: kFontFamily,
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _buildLabeledTextField('Subtotal', _subtotalController, isReadOnly: true),
-              _buildLabeledTextField('15% Administration', _administracionController, isReadOnly: true),
-              _buildLabeledTextField('10% Profit/Contingencies', _utilidadController, isReadOnly: true),
-              _buildLabeledTextField('APU', _apuController, isReadOnly: true),
+              // Floating buttons
+              _buildFloatingButtons(),
             ],
           ),
         ),
@@ -896,127 +507,40 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBackgroundColor,
-      body: SafeArea(
-        child: Stack(
+  Widget _buildAppHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Image.asset(kLogoPath, height: 40, width: 40, fit: BoxFit.contain),
+        Row(
           children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.all(15.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // HEADER BAR with logo and action buttons
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Image.asset(kLogoPath, height: 40, width: 40, fit: BoxFit.contain),
-                      Row(
-                        children: [
-                          _buildHeaderButton(Icons.monetization_on, () => print('Money pressed')),
-                          _buildHeaderButton(Icons.print, () => print('Print pressed')),
-                          _buildHeaderButton(Icons.settings, () => print('Settings pressed')),
-                          _buildHeaderButton(Icons.edit, () => print('Edit pressed')),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // BASIC INPUT FIELDS
-                  _buildLabeledTextField('Name', _nameController),
-                  _buildLabeledTextField('Number', _numberController),
-                  _buildLabeledTextField('Performance', _performanceController),
-                  _buildLabeledTextField('Unit', _unitController),
-
-                  // ACTIVITY DURATION CALCULATOR
-                  _buildDurationCalculatorSection(),
-
-                  // RESOURCE TABLE SECTIONS (reordered as per requirements)
-                  _buildTableSection('Materials', ['Material', 'UND', 'Cant', 'Precio', 'Total'], _materialesRows, _deleteMaterialRow, _materialesTotalController),
-                  _buildTableSection('Equipment', ['Equipo', 'UND', 'Cant', 'Dep', 'Precio', 'Total'], _equiposRows, _deleteEquipoRow, _equiposTotalController),
-                  _buildTableSection('Workers', ['Cargo', 'Salario', 'Cant', 'Total'], _obrerosRows, _deleteObreroRow, _obrerosTotalController),
-
-                  // APU CALCULATION SECTION
-                  _buildCalculationSection(),
-
-                  const SizedBox(height: 100), // Bottom padding for floating buttons
-                ],
-              ),
-            ),
-            // FLOATING ACTION BUTTONS at bottom
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                color: kBackgroundColor,
-                padding: const EdgeInsets.all(15.0),
-                child: SafeArea(
-                  top: false,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _buildFloatingButton(Icons.create_new_folder, 'Add Activity', Colors.green, _saveActivity),
-                      _buildFloatingButton(Icons.close, 'Clear All', Colors.red, () => Navigator.of(context).pop()),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            AppButtons.buildHeaderButton(Icons.monetization_on, () => print('Money pressed')),
+            AppButtons.buildHeaderButton(Icons.print, () => print('Print pressed')),
+            AppButtons.buildHeaderButton(Icons.settings, () => print('Settings pressed')),
+            AppButtons.buildHeaderButton(Icons.edit, () => print('Edit pressed')),
           ],
         ),
-      ),
+      ],
     );
   }
 
-  /// Build a header button with consistent styling
-  Widget _buildHeaderButton(IconData icon, VoidCallback onTap) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5.0),
+  Widget _buildFloatingButtons() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
       child: Container(
-        decoration: BoxDecoration(
-          color: kButtonColor,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Icon(icon, color: Colors.white, size: 20),
-            ),
+        color: kBackgroundColor,
+        padding: const EdgeInsets.all(15.0),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              AppButtons.buildFloatingButton(Icons.create_new_folder, 'Add Activity', Colors.green, _saveActivity),
+              AppButtons.buildFloatingButton(Icons.close, 'Clear All', Colors.red, () => Navigator.of(context).pop()),
+            ],
           ),
-        ),
-      ),
-    );
-  }
-
-  /// Build a floating action button with icon and text
-  Widget _buildFloatingButton(IconData icon, String text, Color color, VoidCallback onTap) {
-    return Flexible(
-      child: ElevatedButton.icon(
-        onPressed: onTap,
-        icon: Icon(icon, color: Colors.white),
-        label: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            text,
-            style: const TextStyle(fontFamily: kFontFamily, color: Colors.white, fontSize: 14),
-          ),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Colors.white, width: 1.5),
-          ),
-          minimumSize: const Size(0, 50),
         ),
       ),
     );

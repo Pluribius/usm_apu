@@ -3,6 +3,11 @@ import 'dart:async'; // Required for the Timer
 import '../constants.dart'; // Import shared constants from lib/constants.dart
 import 'home_screen.dart';
 
+/// SplashScreen - Application Launch Screen
+/// 
+/// Displays when the app first launches, showing branding information
+/// and automatically navigating to the main HomeScreen after a brief delay.
+/// 
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
